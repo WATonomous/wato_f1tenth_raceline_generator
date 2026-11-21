@@ -42,6 +42,9 @@ MARGIN_TOLERANCE = 0.05     # [m] clearance this much under the margin is accept
 MAX_MARGIN_RETRIES = 2
 
 
+OUT_ROOT = os.path.join(HERE, "outputs")   # --tag <t>: outputs/<t>/, so experiments can run side by side
+
+
 def log(msg):
     print(msg, flush=True)
 
@@ -151,7 +154,7 @@ def optimize_direction(name, direction, car, car_path, start, centerline_xyw, ma
     margin = car["track"]["edge_margin_m"]
     width_opt = car_profile.width_opt(car)
     width_veh = car["car"]["width_m"]
-    base = os.path.join(HERE, "outputs", name, direction)
+    base = os.path.join(OUT_ROOT, name, direction)
     shutil.rmtree(base, ignore_errors=True)
     os.makedirs(base)
     real = oriented(centerline_xyw, direction)            # the real track, in this direction
@@ -181,7 +184,9 @@ def optimize_direction(name, direction, car, car_path, start, centerline_xyw, ma
                                                   width_veh, margin, width_opt)
             track_csv = os.path.join(base, tag, "corridor_%s.csv" % direction)
             centerline.write_csv(track_csv, track)
-        if best is not None:
+        # done once a solve holds the margin; otherwise try the next smoothing level too (a narrowed
+        # re-solve that fails at one level often solves at the next), keeping the best result so far
+        if best is not None and (not best[0]["below_margin"] or not margin_retries):
             break
     if best is None:
         return None, attempts
@@ -221,7 +226,7 @@ def export(name, track, stack_root, summaries, default_direction, source_map, li
     if default_direction not in summaries:
         raise SystemExit("ERROR: default direction %s was not optimized" % default_direction)
     for d in summaries:
-        out = os.path.join(HERE, "outputs", name, d)
+        out = os.path.join(OUT_ROOT, name, d)
         for f in ("raceline_%s.csv" % d, "raceline_mppi_%s.csv" % d):
             shutil.copy2(os.path.join(out, f), os.path.join(track_dir, f))
     shutil.copy2(os.path.join(track_dir, "raceline_%s.csv" % default_direction), os.path.join(track_dir, "raceline.csv"))
@@ -261,11 +266,16 @@ def main(argv=None):
     p.add_argument("--car", default=os.path.join("params", "wato_car.yaml"), help="car profile")
     p.add_argument("--stack-root", help="the wato_f1tenth checkout (default: found from tools/)")
     p.add_argument("--no-margin-retry", action="store_true", help="don't re-solve to hold the edge margin")
+    p.add_argument("--tag", help="experiment name: outputs go to outputs/<tag>/ instead of outputs/, so several "
+                                 "runs of one map (e.g. with different car profiles) can run at the same time")
     p.add_argument("--smoothing", type=float, default=centerline.DEFAULTS["smoothing"],
                    help="centerline spline smoothing (default %(default)s): higher rounds the corners of the "
                         "reference line; the widths are measured along its normal, so it need not sit mid-track")
     args = p.parse_args(argv)
 
+    global OUT_ROOT
+    if args.tag:
+        OUT_ROOT = os.path.join(HERE, "outputs", args.tag)
     stack_root = find_stack_root(args.stack_root)
     track = args.track or args.map
     import_map(args.map, track, stack_root)
@@ -306,16 +316,16 @@ def main(argv=None):
             if summary is not None:
                 summaries[d] = summary
     if not summaries:
-        raise SystemExit("ERROR: no direction could be optimized: see outputs/%s/<ccw|cw>/try_*/optimize.log" % name)
+        raise SystemExit("ERROR: no direction could be optimized: see %s/<ccw|cw>/try_*/optimize.log" % os.path.relpath(os.path.join(OUT_ROOT, name), HERE))
 
-    for path in report.make_report(name, list(summaries)):
+    for path in report.make_report(name, list(summaries), OUT_ROOT):
         log("report: " + os.path.relpath(path, HERE))
 
     log("\n%-4s %-18s %8s %9s %10s %s" % ("dir", "", "lap (s)", "top m/s", "clear (m)", "edge margin"))
     for d in directions:
         s = summaries.get(d)
         if s is None:
-            log("%-4s %-18s %s" % (d, raceline_export.DIRECTIONS[d], "FAILED (see outputs/%s/%s/)" % (name, d)))
+            log("%-4s %-18s %s" % (d, raceline_export.DIRECTIONS[d], "FAILED (see %s/)" % os.path.relpath(os.path.join(OUT_ROOT, name, d), HERE)))
             continue
         flag = "ok" if not s["below_margin"] else "%d spot(s) under the margin" % len(s["below_margin"])
         log("%-4s %-18s %8.2f %9.2f %10.2f %s" % (d, s["direction_name"], s["laptime_s"], s["top_speed_mps"],
