@@ -105,11 +105,13 @@ def oriented(xyw, direction):
     return np.vstack([xyw[:1], xyw[:0:-1]])[:, [0, 1, 3, 2]]
 
 
-def shrink_where_too_close(track, raceline_csv, width_veh, margin, width_opt, radius=1.0):
+def shrink_where_too_close(track, real_track, raceline_csv, width_veh, margin, width_opt, radius=1.0):
     """Narrow the corridor on the side the raceline came too close to, around those spots only.
-    track: [x, y, w_right, w_left] in the raceline's direction. Returns (new track, number of spots)."""
+    track: the corridor solved in, real_track: the real edges, both [x, y, w_right, w_left] in the
+    raceline's direction. Returns (new track, number of spots)."""
     rl = np.loadtxt(raceline_csv, delimiter=",", skiprows=1)
-    clearance_r, clearance_l = rl[:, 3] - width_veh / 2, rl[:, 4] - width_veh / 2
+    near_r, near_l = raceline_export.edge_clearance(rl[:, :2], real_track)
+    clearance_r, clearance_l = near_r - width_veh / 2, near_l - width_veh / 2
     out = track.copy()
     cut = np.zeros((len(track), 2))
     bad = np.flatnonzero(np.minimum(clearance_r, clearance_l) < margin - MARGIN_TOLERANCE)
@@ -175,7 +177,7 @@ def optimize_direction(name, direction, car, car_path, start, centerline_xyw, ma
                 best = (summary, tag)
             if not summary["below_margin"] or k == MAX_MARGIN_RETRIES or not margin_retries:
                 break
-            track, n_bad = shrink_where_too_close(track, os.path.join(base, tag, "raceline_%s.csv" % direction),
+            track, n_bad = shrink_where_too_close(track, real, os.path.join(base, tag, "raceline_%s.csv" % direction),
                                                   width_veh, margin, width_opt)
             track_csv = os.path.join(base, tag, "corridor_%s.csv" % direction)
             centerline.write_csv(track_csv, track)
@@ -208,7 +210,7 @@ def existing_direction(track_dir):
     return None, None
 
 
-def export(name, track, stack_root, summaries, default_direction, source_map, lines_path):
+def export(name, track, stack_root, summaries, default_direction, source_map, lines_path, centerline_options=None):
     track_dir = os.path.join(stack_root, "src", "world_modeling", "race_tracks", "tracks", track)
     if not os.path.isdir(track_dir):
         raise SystemExit("ERROR: no race_tracks/tracks/%s in the stack (add the map there first)" % track)
@@ -233,6 +235,7 @@ def export(name, track, stack_root, summaries, default_direction, source_map, li
         "source_map": source_map,
         "track_map": name,
         "drawn_edges": os.path.basename(lines_path) if lines_path else None,
+        "centerline": centerline_options,
         "generated": datetime.datetime.now().isoformat(timespec="seconds"),
         "generator_commit": raceline_export.git_commit(HERE),
         "car": next(iter(summaries.values())).get("car"),
@@ -258,6 +261,9 @@ def main(argv=None):
     p.add_argument("--car", default=os.path.join("params", "wato_car.yaml"), help="car profile")
     p.add_argument("--stack-root", help="the wato_f1tenth checkout (default: found from tools/)")
     p.add_argument("--no-margin-retry", action="store_true", help="don't re-solve to hold the edge margin")
+    p.add_argument("--smoothing", type=float, default=centerline.DEFAULTS["smoothing"],
+                   help="centerline spline smoothing (default %(default)s): higher rounds the corners of the "
+                        "reference line; the widths are measured along its normal, so it need not sit mid-track")
     args = p.parse_args(argv)
 
     stack_root = find_stack_root(args.stack_root)
@@ -268,7 +274,7 @@ def main(argv=None):
     if lines_path:
         start = track_editor.load_lines(lines_path).get("start")
 
-    result = centerline.extract(os.path.join(HERE, "maps", name))
+    result = centerline.extract(os.path.join(HERE, "maps", name), smoothing=args.smoothing)
     for m in result["messages"]:
         log("centerline: " + m)
     cl_path = os.path.join(HERE, "inputs", "tracks", name + ".csv")
@@ -317,7 +323,8 @@ def main(argv=None):
     if args.export:
         if not stack_root:
             raise SystemExit("ERROR: --export needs the stack (run from tools/ in wato_f1tenth, or --stack-root)")
-        export(name, track, stack_root, summaries, args.default_direction, args.map, lines_path)
+        export(name, track, stack_root, summaries, args.default_direction, args.map, lines_path,
+               {k: result["options"][k] for k in ("smoothing", "width_mode", "width_curv_frac")})
     else:
         log("\nNot exported. Look at the reports, then: python make_raceline.py %s%s --export"
             % (args.map, " --track %s" % track if track != args.map else ""))

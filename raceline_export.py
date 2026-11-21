@@ -5,7 +5,8 @@
     summary_<dir>.json        lap time, top speed and where, clearance, the car profile used
 
 dr_m / dl_m are the distances from each raceline point to the right / left edge of the track the
-centerline was made from (the drawn edges for an open track), measured across the direction of travel.
+centerline was made from (the drawn edges for an open track), measured along the raceline's normal.
+The edge clearance in the summary is the nearest distance to an edge, in any direction.
 """
 
 import datetime
@@ -29,18 +30,65 @@ def direction_of(xy):
     return "ccw" if signed_area(xy) > 0 else "cw"
 
 
-def edge_distances(xy, reftrack):
-    """Distances to the right and left track edge. reftrack is [x, y, w_right, w_left] in the
-    same direction of travel as xy."""
-    xy = np.asarray(xy, dtype=float)
+def track_edges(reftrack):
+    """The left and right edge of the track as closed polylines: each reference point moved along its
+    normal by its width. reftrack is [x, y, w_right, w_left] in the direction of travel."""
     ref = np.asarray(reftrack, dtype=float)
-    n = len(ref)
-    _, idx = cKDTree(ref[:, :2]).query(xy)
-    tangent = ref[(idx + 1) % n, :2] - ref[(idx - 1) % n, :2]
+    tangent = np.roll(ref[:, :2], -1, axis=0) - np.roll(ref[:, :2], 1, axis=0)
     tangent /= np.linalg.norm(tangent, axis=1)[:, None]
     left_normal = np.column_stack([-tangent[:, 1], tangent[:, 0]])
-    d = np.sum((xy - ref[idx, :2]) * left_normal, axis=1)     # > 0: left of the centerline
-    return ref[idx, 2] + d, ref[idx, 3] - d
+    return ref[:, :2] + left_normal * ref[:, 3:4], ref[:, :2] - left_normal * ref[:, 2:3]
+
+
+def _segments(poly):
+    return poly, np.roll(poly, -1, axis=0) - poly
+
+
+def _ray_hits(points, directions, poly):
+    """Distance along each unit direction to the first crossing of the closed polyline (nan: none)."""
+    a, e = _segments(poly)
+    w = a[None, :, :] - points[:, None, :]                                   # (N, M, 2)
+    d = directions[:, None, :]
+    den = d[..., 0] * e[None, :, 1] - d[..., 1] * e[None, :, 0]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = (w[..., 0] * e[None, :, 1] - w[..., 1] * e[None, :, 0]) / den
+        u = (w[..., 0] * d[..., 1] - w[..., 1] * d[..., 0]) / den
+    t = np.where((np.abs(den) > 1e-12) & (t > 0) & (u >= 0) & (u <= 1), t, np.inf)
+    out = t.min(axis=1)
+    return np.where(np.isfinite(out), out, np.nan)
+
+
+def _nearest(points, poly):
+    """Distance from each point to the closed polyline."""
+    a, e = _segments(poly)
+    w = points[:, None, :] - a[None, :, :]
+    k = np.clip(np.sum(w * e[None], axis=2) / np.maximum(np.sum(e * e, axis=1), 1e-12)[None], 0.0, 1.0)
+    return np.linalg.norm(w - k[..., None] * e[None], axis=2).min(axis=1)
+
+
+def edge_distances(xy, reftrack):
+    """Distances from each raceline point to the right and left track edge, measured along the
+    raceline's own normal: that is how the global planner draws the edges and how the local planner
+    reads them. (Until 2026-11-21 they were measured along the centerline's normal at the nearest
+    centerline point, which made every corner look up to 1.5 m narrower than it is.)
+    reftrack is [x, y, w_right, w_left] in the same direction of travel as xy."""
+    xy = np.asarray(xy, dtype=float)
+    left_edge, right_edge = track_edges(reftrack)
+    tangent = np.roll(xy, -1, axis=0) - np.roll(xy, 1, axis=0)
+    tangent /= np.linalg.norm(tangent, axis=1)[:, None]
+    left_normal = np.column_stack([-tangent[:, 1], tangent[:, 0]])
+    dl = _ray_hits(xy, left_normal, left_edge)
+    dr = _ray_hits(xy, -left_normal, right_edge)
+    near_r, near_l = edge_clearance(xy, reftrack)
+    return np.where(np.isnan(dr), near_r, dr), np.where(np.isnan(dl), near_l, dl)
+
+
+def edge_clearance(xy, reftrack):
+    """The nearest distance from each raceline point to the right and left track edge (any direction):
+    what the edge margin is checked against."""
+    xy = np.asarray(xy, dtype=float)
+    left_edge, right_edge = track_edges(reftrack)
+    return _nearest(xy, right_edge), _nearest(xy, left_edge)
 
 
 def heading_curvature(xy):
@@ -75,6 +123,7 @@ def export(out_dir, direction, trajectory, reftrack, laptime, car_summary=None, 
     traj = np.asarray(trajectory, dtype=float)
     s, xy, vx = traj[:, 0], traj[:, 1:3], traj[:, 5]
     dr, dl = edge_distances(xy, reftrack)
+    near_r, near_l = edge_clearance(xy, reftrack)
     psi, kappa_num = heading_curvature(xy)
     # the optimizer's analytic curvature (smooth); point-to-point curvature is too noisy at 0.15 m
     # spacing. Match its sign to "> 0 turning left" using the numeric estimate.
@@ -98,7 +147,7 @@ def export(out_dir, direction, trajectory, reftrack, laptime, car_summary=None, 
 
     i_top, i_slow = int(np.argmax(vx)), int(np.argmin(vx))
     ay = vx ** 2 * kappa
-    clearance = np.minimum(dr, dl) - width_veh / 2.0
+    clearance = np.minimum(near_r, near_l) - width_veh / 2.0
     i_clear = int(np.argmin(clearance))
     seg = np.linalg.norm(np.diff(np.vstack([xy, xy[:1]]), axis=0), axis=1)
 
