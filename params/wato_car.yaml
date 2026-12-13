@@ -4,7 +4,7 @@
 # "estimate" means nobody has measured it on our car yet (docs/measuring_the_car.md).
 
 car:
-  mass_kg: 3.74              # estimate (bayesrace F1TENTH value): weigh the car with its battery
+  mass_kg: 3.822             # weighed 2026-12-13 as raced, both 3S packs in (3.455 with one pack, so a pack is 0.367)
   length_m: 0.568            # used only by the collision check after optimizing
   width_m: 0.296
   wheelbase_front_m: 0.15875 # centre of gravity to front axle (total wheelbase 0.33 m)
@@ -23,7 +23,7 @@ limits:
 
 # What the motor and battery can push (the limits above are lower, so these rarely bind).
 powertrain:
-  drive_force_n: 25.0        # 60 A motor current -> about 6.8 m/s^2 at 3.74 kg (VESC tests 2026-11-10)
+  drive_force_n: 25.0        # 60 A motor current -> about 6.8 m/s^2 at 3.74 kg (6.5 at 3.822) (VESC tests 2026-11-10)
   brake_force_n: 25.0        # same motor current braking
   power_w: 450.0             # 60 A battery current x ~11 V, ~70% reaching the wheels
 
