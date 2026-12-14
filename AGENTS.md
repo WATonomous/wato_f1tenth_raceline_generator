@@ -53,6 +53,7 @@ clearance, `below_margin` spots, `solver.attempts`). Logs: `outputs/<name>/<dir>
 | `track_editor.py maps/<map>` | the drawing window (people only); `--no-gui` rebuilds from saved edges, `--check` checks a map is one ring |
 | `centerline.py maps/<name>` | centerline + widths -> `inputs/tracks/<name>.csv` |
 | `main_globaltraj_f110.py --map_name <name> --direction ccw\|cw` | one optimization; writes `outputs/<name>/<dir>/raceline_<dir>.csv`, `raceline_mppi_<dir>.csv`, `summary_<dir>.json`. Use `MPLBACKEND=Agg` |
+| `refine_raceline.py params/refine_<track>.yaml` | second step for tight corners: re-solves at 0.2 m steps with the real turning radius, and grip/room held back where the car ran wide; writes to `outputs/<tag>/`, never exports |
 | `report.py <name>` | the report pages from existing outputs |
 | `car_profile.py` | maps `params/wato_car.yaml` onto the optimizer's parameters |
 | notebooks | `map_converter.ipynb`, `sanity_check.ipynb`, `visualize_raceline.ipynb`: viewers over the same code |

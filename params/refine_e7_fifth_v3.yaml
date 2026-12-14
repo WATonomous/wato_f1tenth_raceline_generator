@@ -1,0 +1,21 @@
+# refine_raceline.py settings for e7_fifth_v3, counter-clockwise. Numbers from the car runs of 2026-12-13
+# (bags 20261213_210059 and _210623) unless noted. Distances are from the car's centre to the drawn edge.
+map: e7_fifth_v3_track
+direction: ccw
+tag: refined_mu044
+car: params/wato_car.yaml    # mass, limits, width, edge margin
+
+mue: 0.44                  # a step down from 0.475, which the car laps cleanly: every corner now uses all of it
+min_radius_m: 1.4          # the car turns 0.9 m at full lock; the rest is for tyre slip and corrections
+max_curvature_rate: 3.0    # [1/m/s] about full lock in 0.35 s; the steering follows 0.10-0.14 s late
+reference_smoothing: 0.6
+
+room_m: 0.45               # wanted room = room_m + room_per_mps * speed (soft)
+room_per_mps: 0.03
+room_weight: 3.0
+
+grip_zones:                # use only this share of the grip near a spot
+  - {at: [-1.7, 3.0], radius_m: 4.5, factor: 0.85}    # last corner: ran 0.6 m wide, braking and turning at once
+  - {at: [29.5, 17.5], radius_m: 4.0, factor: 0.75}   # S-bend after the hairpin: full throttle while turning (simulation)
+room_zones:                # keep at least this much room inside a box, as far as the hallway allows
+  - {x: [-3.0, -0.9], y: [2.0, 8.0], right_m: 0.62}   # braking for the last corner: lidar came to 0.35 m of the wall
