@@ -15,7 +15,7 @@ car:
   wheelbase_rear_m: 0.17145  # centre of gravity to rear axle
   cog_height_m: 0.074        # estimate (bayesrace)
   yaw_inertia_kgm2: 0.04712  # estimate (bayesrace)
-  max_steer_rad: 0.52        # pure_pursuit.yaml max_steering_angle
+  max_steer_rad: 0.35        # real full lock, measured 2026-12-13 (gyro, steady slow turns); turns no tighter than R 0.9 m
 
 # What the car's software allows. Keep these at or below the stack's limits; make_raceline.py warns
 # when they differ from interfacing_bringup/config/car/vesc.yaml.
