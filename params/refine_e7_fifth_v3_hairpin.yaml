@@ -1,0 +1,29 @@
+# refine_raceline.py settings for e7_fifth_v3, counter-clockwise. Numbers from the car runs of 2026-12-13
+# (bags 20261213_210059 and _210623) unless noted. Distances are from the car's centre to the drawn edge.
+map: e7_fifth_v3_track
+direction: ccw
+tag: hairpin_follow_mu0475
+car: params/wato_car.yaml    # mass, limits, width, edge margin
+
+mue: 0.475                 # the grip the 20.95 s line uses; only the hairpin is taken from this run
+min_radius_m: 1.4          # the car turns 0.9 m at full lock; the rest is for tyre slip and corrections
+max_curvature_rate: 3.0    # [1/m/s] about full lock in 0.35 s; the steering follows 0.10-0.14 s late
+reference_smoothing: 0.6
+
+room_m: 0.45               # wanted room = room_m + room_per_mps * speed (soft)
+room_per_mps: 0.03
+room_weight: 3.0
+
+grip_zones:                # use only this share of the grip near a spot
+  # (last-corner zone left out: outside the hairpin this run follows the current line)
+  # - {at: [-1.7, 3.0], radius_m: 4.5, factor: 0.85}    # last corner: ran 0.6 m wide, braking and turning at once
+  - {at: [35.2, 17.3], radius_m: 2.5, factor: 0.85}   # braking into the hairpin: no swing out while braking hard (localization drifts under braking)
+  - {at: [29.5, 17.5], radius_m: 4.0, factor: 0.90}   # S-bend after the hairpin: the car ran +0.1 to +0.3 m wide on the 2026-12-15 laps, milder than 0.75
+room_zones: []             # none: outside the hairpin the current line is kept as it is
+
+follow:                    # keep the line the car laps in 20.95 s; re-solve only the hairpin
+  raceline: ../../src/world_modeling/race_tracks/tracks/e7_fifth_v3-mu0475/raceline_ccw.csv
+  free:
+    - {x: [28.8, 37.5], y: [14.4, 22.5]}   # hairpin and the S-bend out of it
+  blend_m: 1.5
+  weight: 2000.0

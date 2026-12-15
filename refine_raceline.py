@@ -74,6 +74,29 @@ def apply_room(ref, rooms, hard):
                 ref[side] = ref[side] - np.minimum(cut, np.maximum(ref["left"] + ref["right"] - 2 * hard - 0.06, 0))
 
 
+def follow_offsets(ref, line_xy):
+    """Offset of an existing raceline from the reference, along each reference normal (nan where not found)."""
+    out = np.full(ref["n"], np.nan)
+    for i in range(ref["n"]):
+        dx, dy = line_xy[:, 0] - ref["x"][i], line_xy[:, 1] - ref["y"][i]
+        tau, eta = dx * ref["ny"][i] - dy * ref["nx"][i], dx * ref["nx"][i] + dy * ref["ny"][i]
+        near = np.hypot(dx, dy) < 3.0
+        idx = np.flatnonzero(near[:-1] & near[1:] & (np.sign(tau[:-1]) != np.sign(tau[1:])))
+        if len(idx):
+            j = idx[np.argmin(np.abs(eta[idx]))]
+            f = tau[j] / (tau[j] - tau[j + 1])
+            out[i] = eta[j] + f * (eta[j + 1] - eta[j])
+    return out
+
+
+def follow_weights(ref, follow):
+    """1 where the solution must stay on the followed line, 0 inside the free boxes, smooth between."""
+    free = np.zeros(ref["n"], bool)
+    for (x0, x1), (y0, y1) in ((b["x"], b["y"]) for b in follow["free"]):
+        free |= (ref["x"] > x0) & (ref["x"] < x1) & (ref["y"] > y0) & (ref["y"] < y1)
+    return gaussian_filter1d(np.where(free, 0.0, 1.0), follow.get("blend_m", 1.5) / ref["h"], mode="wrap")
+
+
 def solve(ref, cfg, car, mue, hard, shrink, seed):
     n_pts, h, kr, lim = ref["n"], ref["h"], ref["kappa"], car["limits"]
     grip = np.ones(n_pts)
@@ -103,8 +126,11 @@ def solve(ref, cfg, car, mue, hard, shrink, seed):
     o.subject_to(short >= 0)
     o.subject_to(ref["left"] - n >= want - short)
     o.subject_to(ref["right"] + n >= want - short)
+    keep = 0
+    if "follow_n" in ref:   # stay on an existing line outside the free boxes (soft, so its corners need not fit the limits)
+        keep = cfg["follow"].get("weight", 200.0) * ca.sum1(ref["follow_w"] * (n - ref["follow_n"]) ** 2) * h
     o.minimize(ca.sum1(dt) + cfg["room_weight"] * ca.sum1(short ** 2 * dt)
-               + 2e-3 * ca.sum1(((nxt(k) - k) / h) ** 2) * h + 2e-4 * ca.sum1((nxt(a) - a) ** 2))
+               + 2e-3 * ca.sum1(((nxt(k) - k) / h) ** 2) * h + 2e-4 * ca.sum1((nxt(a) - a) ** 2) + keep)
     if seed is None:
         seed = [np.clip((ref["left"] - ref["right"]) / 2, hard - ref["right"], ref["left"] - hard),
                 0.0, 1.5, np.clip(kr, -k_max, k_max), 0.0]
@@ -151,7 +177,30 @@ def main():
     edges = EdgeMap(name)
     ref = reference(center, edges, cfg["reference_smoothing"])
     apply_room(ref, cfg.get("room_zones", []), hard)
+    followed = None
+    if "follow" in cfg:   # re-solve only inside the free boxes; keep the followed line's path and speeds elsewhere
+        followed = np.loadtxt(os.path.join(HERE, cfg["follow"]["raceline"]), delimiter=",", skiprows=1)
+        nf = follow_offsets(ref, followed[:, :2])
+        idx = np.arange(ref["n"])
+        ref["follow_n"] = np.interp(idx, idx[~np.isnan(nf)], nf[~np.isnan(nf)], period=ref["n"])
+        ref["follow_w"] = follow_weights(ref, cfg["follow"])
     x, y, v, _ = refine(ref, edges, cfg, car, mue, hard)
+    if followed is not None:
+        near = np.array([np.argmin(np.hypot(followed[:, 0] - px, followed[:, 1] - py)) for px, py in zip(x, y)])
+        w = ref["follow_w"]
+        v = np.where(w > 0.5, followed[near, 2], v)
+        ds = np.hypot(np.diff(x, append=x[0]), np.diff(y, append=y[0]))
+        lim = car["limits"]
+        # acceleration and braking limits across the joins only (within 10 m of a free box), so the
+        # followed line's speeds stay exactly as they are elsewhere
+        near = gaussian_filter1d((w < 0.99).astype(float), 10.0 / ref["h"], mode="wrap") > 1e-3
+        for _ in range(2):
+            for i in range(1, len(v) + 1):
+                if near[i % len(v)]:
+                    v[i % len(v)] = min(v[i % len(v)], np.sqrt(v[i - 1] ** 2 + 2 * lim["max_accel_mps2"] * ds[i - 1]))
+            for i in range(len(v) - 1, -1, -1):
+                if near[i]:
+                    v[i] = min(v[i], np.sqrt(v[(i + 1) % len(v)] ** 2 + 2 * lim["max_decel_mps2"] * ds[i]))
 
     # export spacing; curvature from a periodic spline through the solution
     pts = np.column_stack([x, y, v])
