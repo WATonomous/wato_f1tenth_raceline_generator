@@ -105,6 +105,12 @@ right-click deletes it, `o`/`i` switch between the outer and inner edge, `u` und
 `s` save, `q` quit. Zoom in and out at the mouse with `ctrl` + `+` / `ctrl` + `-` or the scroll wheel;
 `ctrl` + `0` shows the whole map, and dragging with the middle mouse button moves the view. The toolbar's
 zoom and pan also work; editing pauses while they are on.
+
+Faster: draw the centre line instead. `l` edits the centre line (same mouse controls; it is the
+starting mode on a new map), and dashed lines show where the edges will go. `[` / `]` narrow or widen
+the track by 0.05 m (edge to edge; the drawn walls take about 0.15 m of that), and `w` builds the outer
+and inner edges from it, with more points in corners than on straights. Then fix single points with
+`o` / `i`; `u` undoes the build. The centre line and width are saved with the edges.
 `maps/e7_fifth_big_real_track_lines.json` is a worked example (the E7 fifth floor loop).
 
 ### For `slam_toolbox`
