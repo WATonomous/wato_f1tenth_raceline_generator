@@ -7,7 +7,9 @@ main_globaltraj_f110.py solves at 1.25 m steps, too coarse for a hairpin: on e7_
 (inputs/tracks/<map>.csv, maps/<map>) at 0.2 m steps with a point mass in the path's frame:
 friction circle, the speed limiter's accelerations, a minimum turning radius, a steering rate, and
 extra room from the edges that grows with speed. `zones` hold grip back or keep room where the car
-has run wide. Writes the same files as make_raceline.py into outputs/<tag>/<map>/<direction>/ and
+has run wide. Optional `steer_model` turns the fixed minimum radius into the car's measured one,
+which grows with speed (understeer), so tight bends become slow bends instead of infeasible ones;
+optional `edge_margin_by_speed` lets the car run closer to the edges where it is slow. Writes the same files as make_raceline.py into outputs/<tag>/<map>/<direction>/ and
 the reports. It never exports to the stack: a person looks at the report first.
 """
 import argparse
@@ -97,6 +99,14 @@ def follow_weights(ref, follow):
     return gaussian_filter1d(np.where(free, 0.0, 1.0), follow.get("blend_m", 1.5) / ref["h"], mode="wrap")
 
 
+def hard_margin(cfg, half_width, edge_margin, v, lib=np):
+    """Hard distance from the line to an edge: half the car plus a margin, smaller where the car is slow."""
+    m = cfg.get("edge_margin_by_speed")
+    if not m:
+        return half_width + edge_margin + 0 * v
+    return half_width + m["slow_m"] + (edge_margin - m["slow_m"]) * lib.tanh(v / m["speed_mps"])
+
+
 def solve(ref, cfg, car, mue, hard, shrink, seed):
     n_pts, h, kr, lim = ref["n"], ref["h"], ref["kappa"], car["limits"]
     grip = np.ones(n_pts)
@@ -115,13 +125,18 @@ def solve(ref, cfg, car, mue, hard, shrink, seed):
     o.subject_to(nxt(v) ** 2 - v ** 2 == 0.5 * h * (stretch + nxt(stretch)) * (a + nxt(a)))
     k_max, step_t = 1.0 / cfg["min_radius_m"], 0.5 * (dt + nxt(dt))
     o.subject_to(o.bounded(-k_max, k, k_max))
+    sm = cfg.get("steer_model")
+    if sm:   # steering the car needs: wheelbase * curvature + understeer * sideways accel, within plan_steer_rad
+        o.subject_to(k ** 2 * (sm["wheelbase_m"] + sm["understeer_rad_per_mps2"] * v ** 2) ** 2
+                     <= sm["plan_steer_rad"] ** 2)
     o.subject_to(o.bounded(-cfg["max_curvature_rate"] * step_t, nxt(k) - k, cfg["max_curvature_rate"] * step_t))
     o.subject_to(o.bounded(-lim["max_decel_mps2"], a, lim["max_accel_mps2"]))
     o.subject_to((a ** 2 + (v ** 2 * k) ** 2) / grip ** 2 <= 1)
     o.subject_to(o.bounded(0.8, v, lim["top_speed_mps"]))
     o.subject_to(o.bounded(-1.2, xi, 1.2))
-    o.subject_to(n <= ref["left"] - hard - shrink[:, 0])
-    o.subject_to(-n <= ref["right"] - hard - shrink[:, 1])
+    hard_v = hard(v, ca)
+    o.subject_to(n <= ref["left"] - hard_v - shrink[:, 0])
+    o.subject_to(-n <= ref["right"] - hard_v - shrink[:, 1])
     want = cfg["room_m"] + cfg["room_per_mps"] * v
     o.subject_to(short >= 0)
     o.subject_to(ref["left"] - n >= want - short)
@@ -132,7 +147,8 @@ def solve(ref, cfg, car, mue, hard, shrink, seed):
     o.minimize(ca.sum1(dt) + cfg["room_weight"] * ca.sum1(short ** 2 * dt)
                + 2e-3 * ca.sum1(((nxt(k) - k) / h) ** 2) * h + 2e-4 * ca.sum1((nxt(a) - a) ** 2) + keep)
     if seed is None:
-        seed = [np.clip((ref["left"] - ref["right"]) / 2, hard - ref["right"], ref["left"] - hard),
+        h0 = hard(np.full(n_pts, 1.5))
+        seed = [np.clip((ref["left"] - ref["right"]) / 2, h0 - ref["right"], ref["left"] - h0),
                 0.0, 1.5, np.clip(kr, -k_max, k_max), 0.0]
     for var, value in zip((n, xi, v, k, a, short), list(seed) + [0.2]):
         o.set_initial(var, value)
@@ -147,7 +163,7 @@ def refine(ref, edges, cfg, car, mue, hard):
     for _ in range(5):
         seed = solve(ref, cfg, car, mue, hard, shrink, seed)
         x, y = ref["x"] + seed[0] * ref["nx"], ref["y"] + seed[0] * ref["ny"]
-        missing = hard - 0.015 - edges(x, y)
+        missing = hard(seed[2]) - 0.015 - edges(x, y)
         if missing.max() <= 0:
             break
         old = shrink.copy()
@@ -169,14 +185,15 @@ def main():
     name, direction, mue = cfg["map"], cfg["direction"], args.mue or cfg["mue"]
     car = car_profile.load(os.path.join(HERE, cfg["car"]))
     car["grip"].update(mue=mue, safety_factor=1.0)
-    hard = car["car"]["width_m"] / 2 + car["track"]["edge_margin_m"]
+    half, margin = car["car"]["width_m"] / 2, car["track"]["edge_margin_m"]
+    hard = lambda v, lib=np: hard_margin(cfg, half, margin, v, lib)   # noqa: E731
 
     center = np.loadtxt(os.path.join(HERE, "inputs", "tracks", name + ".csv"), delimiter=",", comments="#")[:, :4]
     if raceline_export.direction_of(center[:, :2]) != direction:
         center = np.flipud(center)[:, [0, 1, 3, 2]]
     edges = EdgeMap(name)
     ref = reference(center, edges, cfg["reference_smoothing"])
-    apply_room(ref, cfg.get("room_zones", []), hard)
+    apply_room(ref, cfg.get("room_zones", []), half + margin)
     followed = None
     if "follow" in cfg:   # re-solve only inside the free boxes; keep the followed line's path and speeds elsewhere
         followed = np.loadtxt(os.path.join(HERE, cfg["follow"]["raceline"]), delimiter=",", skiprows=1)
