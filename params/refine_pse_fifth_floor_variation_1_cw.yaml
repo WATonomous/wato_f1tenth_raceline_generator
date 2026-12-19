@@ -1,0 +1,18 @@
+# refine_raceline.py settings for pse_fifth_floor_variation_1 (edges drawn 2026-12-18), cw.
+# Not driven yet: turning and room numbers are the ones from e7_fifth_v3. Minimum radius 1.0 m: 1.2 was infeasible (no room at the west U-turn).
+map: pse_fifth_floor_variation_1_track
+direction: cw
+tag: pse_v1_refined_cw_r1.0
+car: params/wato_car.yaml    # mass, limits, width, edge margin
+
+mue: 0.475                 # the grip of the 20.95 s e7_fifth_v3 line
+min_radius_m: 1.0          # the car turns 0.9 m at full lock; 1.2 m does not fit the west U-turn
+max_curvature_rate: 3.0    # [1/m/s] about full lock in 0.35 s; the steering follows 0.10-0.14 s late
+reference_smoothing: 0.6
+
+room_m: 0.45               # wanted room = room_m + room_per_mps * speed (soft)
+room_per_mps: 0.03
+room_weight: 3.0
+
+grip_zones: []
+room_zones: []
