@@ -1,0 +1,26 @@
+# refine_raceline.py settings for pse_fifth_floor_variation_2 (edges drawn 2026-12-18), ccw.
+# First solve 2026-12-18: 32.31 s but -0.03 m clearance, 9 spots under the margin: the hairpin at about (5, 11) is narrower than the car can turn (~1.05 m radius at full lock). Widen it in the editor before exporting.
+map: pse_fifth_floor_variation_2_track
+direction: ccw
+tag: pse_v2_steer_a
+car: params/wato_car.yaml    # mass, limits, width, edge margin
+
+mue: 0.475                 # the grip of the 20.95 s e7_fifth_v3 line
+min_radius_m: 0.93          # kinematic full lock, the floor under the steer model
+max_curvature_rate: 3.0    # [1/m/s] about full lock in 0.35 s; the steering follows 0.10-0.14 s late
+reference_smoothing: 0.6
+
+room_m: 0.45               # wanted room = room_m + room_per_mps * speed (soft)
+room_per_mps: 0.03
+room_weight: 3.0
+
+grip_zones: []
+room_zones: []
+
+steer_model:               # fitted 2026-12-18 from the 15 Dec circle tests and the pse_fifth_floor 3 and 6.5 m/s runs
+  wheelbase_m: 0.324
+  understeer_rad_per_mps2: 0.05   # full-lock radius 1.06 m at 1.4 m/s, 1.34 at 2.1, 1.7-1.9 at 2.5, 2.0-2.4 at 3.0
+  plan_steer_rad: 0.30        # of 0.35 full lock; the rest is for Stanley's corrections
+edge_margin_by_speed:      # the car side may come this close to the edges at low speed; the car profile's margin when fast
+  slow_m: 0.10
+  speed_mps: 3.0
